@@ -143,6 +143,8 @@ export const selectTotalCost = (data: AppState | null): number => {
  * 1. メンバーの稼働上限(160h)超過
  * 2. 案件の必要工数未達 (R&Dバッファ枠除く)
  * 3. 案件予算上限オーバー (R&Dバッファ枠除く)
+ * 4. 案件予算下限割れ (R&Dバッファ枠除く)
+ * 5. 特別条項カード適用後の拡張稼働上限超過
  */
 export const selectAlerts = (data: AppState | null): string[] => {
   if (!data) return [];
@@ -155,7 +157,12 @@ export const selectAlerts = (data: AppState | null): string[] => {
       .reduce((sum, a) => sum + a.hours, 0);
     
     if (totalHours > emp.maxHours) {
-      alerts.push(`${emp.name} の合計稼働時間が上限(${emp.maxHours}h)を超えています: ${totalHours}h`);
+      const availableCards = emp.specialClauseCards ?? 0;
+      if (availableCards <= 0) {
+        alerts.push(`${emp.name} の合計稼働時間が通常上限(${emp.maxHours}h)を超えています。特別条項カードがないためハード違反です: ${totalHours}h`);
+      } else {
+        alerts.push(`${emp.name} の合計稼働時間が通常上限(${emp.maxHours}h)を超えています。特別条項カード残り${availableCards}枚で確認が必要です: ${totalHours}h`);
+      }
     }
   });
 
@@ -204,6 +211,19 @@ export const selectAlerts = (data: AppState | null): string[] => {
 
     if (prjCost < prj.minCost) {
       alerts.push(`${prj.name} のコストが許容下限(¥${prj.minCost.toLocaleString()})を下回っています: ¥${prjCost.toLocaleString()}`);
+    }
+  });
+
+  // 5. 特別条項カード適用後の拡張稼働上限超過のチェック
+  data.employees.forEach(emp => {
+    if (emp.extendedMaxHours === undefined) return;
+
+    const totalHours = data.assignments
+      .filter(a => a.employeeId === emp.id)
+      .reduce((sum, a) => sum + a.hours, 0);
+
+    if (totalHours > emp.extendedMaxHours) {
+      alerts.push(`${emp.name} の合計稼働時間が特別条項の拡張上限(${emp.extendedMaxHours}h)を超えています: ${totalHours}h`);
     }
   });
 

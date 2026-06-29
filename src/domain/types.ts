@@ -10,6 +10,10 @@ export interface Employee {
   rank: 'S' | 'A' | 'B' | 'C';     // メンバーランク
   baseCost: number;               // 基本単価（円）
   maxHours: number;               // 稼働上限時間（デフォルト 160h）
+  /** 年間に使用できる残業上限突破カードの枚数（上限5枚）。 */
+  specialClauseCards?: number;
+  /** カード適用時に許容される拡張稼働上限(h)。maxHours を超える値。 */
+  extendedMaxHours?: number;
 }
 
 /**

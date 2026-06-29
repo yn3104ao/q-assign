@@ -76,6 +76,11 @@ body {
   font-weight: 600;
 }
 
+.qa-project-total-row {
+  background-color: rgba(148, 163, 184, 0.16) !important;
+  font-weight: 600;
+}
+
 h1,
 h2 {
   font-family: var(--heading);

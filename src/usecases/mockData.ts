@@ -2,11 +2,11 @@ import type { Employee, Project, Assignment, AppState } from '@/domain/types';
 
 export const generateMockData = (): AppState => {
   const employees: Employee[] = [
-    { id: 'emp-01', name: '田中 太郎 (自社)', type: 'internal', rank: 'S', baseCost: 1200000, maxHours: 160 },
-    { id: 'emp-02', name: '佐藤 次郎 (自社)', type: 'internal', rank: 'A', baseCost: 900000, maxHours: 160 },
-    { id: 'emp-03', name: '鈴木 花子 (自社)', type: 'internal', rank: 'B', baseCost: 700000, maxHours: 160 },
-    { id: 'emp-04', name: '高橋 健一 (自社)', type: 'internal', rank: 'C', baseCost: 500000, maxHours: 160 },
-    { id: 'emp-05', name: '渡辺 順子 (自社)', type: 'internal', rank: 'A', baseCost: 900000, maxHours: 160 },
+    { id: 'emp-01', name: '田中 太郎 (自社)', type: 'internal', rank: 'S', baseCost: 1200000, maxHours: 160, specialClauseCards: 2, extendedMaxHours: 200 },
+    { id: 'emp-02', name: '佐藤 次郎 (自社)', type: 'internal', rank: 'A', baseCost: 900000, maxHours: 160, specialClauseCards: 1, extendedMaxHours: 190 },
+    { id: 'emp-03', name: '鈴木 花子 (自社)', type: 'internal', rank: 'B', baseCost: 700000, maxHours: 160, specialClauseCards: 0 },
+    { id: 'emp-04', name: '高橋 健一 (自社)', type: 'internal', rank: 'C', baseCost: 500000, maxHours: 160, specialClauseCards: 5, extendedMaxHours: 180 },
+    { id: 'emp-05', name: '渡辺 順子 (自社)', type: 'internal', rank: 'A', baseCost: 900000, maxHours: 160, specialClauseCards: 3, extendedMaxHours: 190 },
     { id: 'ext-01', name: '山田 協業 (外注)', type: 'external', rank: 'A', baseCost: 1000000, maxHours: 160 },
     { id: 'ext-02', name: '中村 協業 (外注)', type: 'external', rank: 'B', baseCost: 800000, maxHours: 160 },
   ];

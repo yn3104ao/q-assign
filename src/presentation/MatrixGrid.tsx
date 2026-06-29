@@ -15,6 +15,8 @@ ModuleRegistry.registerModules([AllCommunityModule])
 const empTotal = (d: AppState, empId: string) =>
   d.assignments.filter((a) => a.employeeId === empId).reduce((s, a) => s + a.hours, 0)
 
+const totalColumnId = 'total'
+
 interface MatrixRow {
   employeeId: string
   name: string
@@ -41,8 +43,25 @@ export function MatrixGrid({ data, editable }: MatrixGridProps) {
         )
         row[prj.id] = a ? a.hours : 0
       }
+      row[totalColumnId] = empTotal(data, emp.id)
       return row
     })
+  }, [data])
+
+  const pinnedBottomRowData = useMemo<MatrixRow[]>(() => {
+    const row: MatrixRow = { employeeId: 'project-total', name: '案件合計' }
+    let grandTotal = 0
+
+    for (const prj of data.projects) {
+      const projectTotal = data.assignments
+        .filter((a) => a.projectId === prj.id)
+        .reduce((sum, a) => sum + a.hours, 0)
+      row[prj.id] = projectTotal
+      grandTotal += projectTotal
+    }
+
+    row[totalColumnId] = grandTotal
+    return [row]
   }, [data])
 
   const columnDefs = useMemo<ColDef<MatrixRow>[]>(() => {
@@ -65,18 +84,32 @@ export function MatrixGrid({ data, editable }: MatrixGridProps) {
       cols.push({
         field: prj.id,
         headerName: prj.name,
-        editable,
+        editable: (params) => editable && !params.node.rowPinned,
         width: 160,
         valueFormatter: hoursFormatter,
         valueParser: (p) => Math.max(0, Math.round(Number(p.newValue) / 10) * 10),
       })
     }
+    cols.push({
+      field: totalColumnId,
+      headerName: '合計',
+      pinned: 'right',
+      width: 110,
+      editable: false,
+      valueFormatter: hoursFormatter,
+      cellClassRules: {
+        'qa-over-cap': (p) => {
+          const emp = data.employees.find((e) => e.id === p.data?.employeeId)
+          return !!emp && Number(p.value) > emp.maxHours
+        },
+      },
+    })
     return cols
   }, [data, editable])
 
   const onCellValueChanged = (e: CellValueChangedEvent<MatrixRow>) => {
     const projectId = e.colDef.field
-    if (!projectId || projectId === 'name') return
+    if (!projectId || projectId === 'name' || projectId === totalColumnId || e.node.rowPinned) return
     updateAssignment(e.data.employeeId, projectId, Number(e.newValue))
   }
 
@@ -86,8 +119,10 @@ export function MatrixGrid({ data, editable }: MatrixGridProps) {
         theme={themeQuartz}
         rowData={rowData}
         columnDefs={columnDefs}
+        pinnedBottomRowData={pinnedBottomRowData}
         onCellValueChanged={onCellValueChanged}
         defaultColDef={{ resizable: true, sortable: true }}
+        getRowClass={(params) => (params.node.rowPinned ? 'qa-project-total-row' : undefined)}
       />
     </div>
   )
