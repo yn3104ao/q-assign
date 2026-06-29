@@ -77,7 +77,7 @@ function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground transition-colors duration-200">
+    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground transition-colors duration-200">
       {/* 左側サイドバーナビゲーション */}
       <aside className="w-64 border-r border-border bg-card flex flex-col justify-between select-none">
         {/* 上部: ロゴとメインナビゲーション */}
