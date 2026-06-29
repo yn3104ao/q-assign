@@ -38,6 +38,35 @@ export interface Assignment {
 }
 
 /**
+ * 月次需要予測 (MonthlyDemand)
+ * 超大域の年間モデルで扱う、各月の需要工数と供給上限の見通しです。
+ */
+export interface MonthlyDemand {
+  month: number; // 1..12
+  forecastHours: number; // 需要予測工数（h）
+  capacityHours: number; // 通常稼働上限ベースの供給工数（h）
+}
+
+/**
+ * 特別条項カード割当 (CardAllocation)
+ * メンバーが各月に使用する残業上限突破カード枚数を表します。
+ */
+export interface CardAllocation {
+  employeeId: string;
+  month: number; // 1..12
+  cardsUsed: number; // 当月に使用するカード枚数
+}
+
+/**
+ * 年間ロードマップ (AnnualRoadmap)
+ * 12ヶ月の需要予測と、メンバー別の特別条項カード割当を保持します。
+ */
+export interface AnnualRoadmap {
+  demands: MonthlyDemand[];
+  allocations: CardAllocation[];
+}
+
+/**
  * アプリケーションのデータ状態 (AppState)
  * シナリオ（確定前、最適化後）の比較ができるよう、この状態の構造を丸ごと保持します。
  */

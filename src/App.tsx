@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { KpiDashboard } from '@/presentation/KpiDashboard'
 import { MatrixGrid } from '@/presentation/MatrixGrid'
 import { DiffGrid } from '@/presentation/DiffGrid'
+import { AnnualRoadmap } from '@/presentation/AnnualRoadmap'
 import {
   useAssignmentStore,
   selectTotalCost,
@@ -35,6 +36,7 @@ function App() {
   const {
     baselineData,
     currentData,
+    annualRoadmap,
     isSolving,
     loadMockData,
     solveOptimization,
@@ -310,18 +312,9 @@ function App() {
                 <KpiDashboard data={activeData} />
               )}
 
-              {/* 年間ロードマッププレースホルダー */}
+              {/* 年間ロードマップ */}
               {activeTab === 'roadmap' && (
-                <div className="h-full flex flex-col gap-4">
-                  <div className="p-6 bg-card rounded-lg border border-border shadow-sm flex flex-col items-center justify-center text-center h-full min-h-[400px]">
-                    <CalendarRange className="h-12 w-12 text-muted-foreground/60 mb-4" />
-                    <h3 className="text-lg font-medium mb-1">年間ロードマップ (超大域モデル)</h3>
-                    <p className="text-sm text-muted-foreground max-w-md mb-4">
-                      12ヶ月先までの需要予測と、各メンバーが保有する「特別条項適用カード（年5回まで、残業上限の拡張）」の割り当てをマクロに管理・最適化する画面です。
-                    </p>
-                    <Button variant="outline">超大域最適化を実行</Button>
-                  </div>
-                </div>
+                <AnnualRoadmap roadmap={annualRoadmap} employees={activeData.employees} />
               )}
 
               {/* シナリオ比較 */}

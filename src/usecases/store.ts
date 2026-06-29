@@ -1,10 +1,11 @@
 import { create } from 'zustand';
-import type { AppState, Employee, Project } from '@/domain/types';
-import { generateMockData, generateOptimizedMockData } from './mockData';
+import type { AnnualRoadmap, AppState, Employee, Project } from '@/domain/types';
+import { generateAnnualRoadmap, generateMockData, generateOptimizedMockData } from './mockData';
 
 interface StoreState {
   baselineData: AppState | null; // 確定前 (Scenario A)
   currentData: AppState | null;  // 現在 / 最適化後 (Scenario B)
+  annualRoadmap: AnnualRoadmap | null; // 年間ロードマップ (超大域)
   isSolving: boolean;             // 最適化実行中フラグ
   error: string | null;
 
@@ -14,12 +15,14 @@ interface StoreState {
   commitToBaseline: () => void;
   restoreFromBaseline: () => void;
   solveOptimization: () => Promise<void>;
+  runAnnualOptimization: () => void;
   resetStore: () => void;
 }
 
 export const useAssignmentStore = create<StoreState>((set, get) => ({
   baselineData: null,
   currentData: null,
+  annualRoadmap: null,
   isSolving: false,
   error: null,
 
@@ -29,6 +32,7 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
     set({
       baselineData: JSON.parse(JSON.stringify(data)),
       currentData: JSON.parse(JSON.stringify(data)),
+      annualRoadmap: generateAnnualRoadmap(data),
       error: null
     });
   },
@@ -106,11 +110,23 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
     }
   },
 
+  // 超大域最適化の実行モック。現時点では年間需要とカード配分を再生成する。
+  runAnnualOptimization: () => {
+    const { currentData } = get();
+    if (!currentData) return;
+
+    set({
+      annualRoadmap: generateAnnualRoadmap(currentData, true),
+      error: null,
+    });
+  },
+
   // ストアのリセット
   resetStore: () => {
     set({
       baselineData: null,
       currentData: null,
+      annualRoadmap: null,
       isSolving: false,
       error: null,
     });
@@ -238,6 +254,31 @@ export interface MemberUtilizationItem {
   utilizationRate: number;
 }
 
+export interface AnnualDemandSeriesItem {
+  month: number;
+  monthLabel: string;
+  forecastHours: number;
+  capacityHours: number;
+  shortageHours: number;
+}
+
+export interface MonthlyCardUsageItem {
+  month: number;
+  cardsUsed: number;
+}
+
+export interface CardUsageByMemberItem {
+  employeeId: string;
+  name: string;
+  type: Employee['type'];
+  totalCards: number;
+  annualLimit: number;
+  personalLimit: number;
+  isAtAnnualLimit: boolean;
+  isOverAnnualLimit: boolean;
+  monthlyUsage: MonthlyCardUsageItem[];
+}
+
 /**
  * リソース種別ごとのアサイン工数を集計する。
  */
@@ -311,6 +352,55 @@ export const selectMemberUtilization = (data: AppState | null): MemberUtilizatio
       maxHours: employee.maxHours,
       overHours,
       utilizationRate,
+    };
+  });
+};
+
+/**
+ * 年間ロードマップの需要系列をチャート表示用に整形する。
+ */
+export const selectAnnualDemandSeries = (roadmap: AnnualRoadmap | null): AnnualDemandSeriesItem[] => {
+  if (!roadmap) return [];
+
+  return roadmap.demands.map(demand => ({
+    month: demand.month,
+    monthLabel: `${demand.month}月`,
+    forecastHours: demand.forecastHours,
+    capacityHours: demand.capacityHours,
+    shortageHours: Math.max(0, demand.forecastHours - demand.capacityHours),
+  }));
+};
+
+/**
+ * メンバー別の特別条項カード使用状況を集計する。
+ */
+export const selectCardUsageByMember = (
+  roadmap: AnnualRoadmap | null,
+  employees: Employee[],
+): CardUsageByMemberItem[] => {
+  if (!roadmap) return [];
+
+  return employees.map(employee => {
+    const monthlyUsage = Array.from({ length: 12 }, (_, index) => {
+      const month = index + 1;
+      const cardsUsed = roadmap.allocations
+        .filter(allocation => allocation.employeeId === employee.id && allocation.month === month)
+        .reduce((sum, allocation) => sum + allocation.cardsUsed, 0);
+
+      return { month, cardsUsed };
+    });
+    const totalCards = monthlyUsage.reduce((sum, item) => sum + item.cardsUsed, 0);
+
+    return {
+      employeeId: employee.id,
+      name: employee.name,
+      type: employee.type,
+      totalCards,
+      annualLimit: 5,
+      personalLimit: Math.min(5, employee.specialClauseCards ?? 0),
+      isAtAnnualLimit: totalCards === 5,
+      isOverAnnualLimit: totalCards > 5,
+      monthlyUsage,
     };
   });
 };

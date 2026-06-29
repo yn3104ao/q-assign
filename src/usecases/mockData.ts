@@ -1,4 +1,4 @@
-import type { Employee, Project, Assignment, AppState } from '@/domain/types';
+import type { Employee, Project, Assignment, AppState, AnnualRoadmap, CardAllocation } from '@/domain/types';
 
 export const generateMockData = (): AppState => {
   const employees: Employee[] = [
@@ -73,6 +73,60 @@ export const generateMockData = (): AppState => {
     employees,
     projects,
     assignments: allAssignments,
+  };
+};
+
+/**
+ * 超大域（年間）モデル用のモックロードマップを生成する。
+ * 需要超過月に、特別条項カードを持つ自社メンバーへ年5枚以内で割り当てる。
+ */
+export const generateAnnualRoadmap = (state: AppState, optimized = false): AnnualRoadmap => {
+  const annualCapacity = state.employees.reduce((sum, employee) => sum + employee.maxHours, 0);
+  const monthlyShape = [0.92, 0.96, 1.08, 1.12, 1.02, 1.18, 1.24, 1.16, 1.3, 1.22, 1.1, 1.04];
+  const optimizedShape = [0.94, 0.98, 1.05, 1.08, 1.02, 1.12, 1.18, 1.12, 1.22, 1.16, 1.08, 1.03];
+  const shape = optimized ? optimizedShape : monthlyShape;
+
+  const demands = shape.map((ratio, index) => ({
+    month: index + 1,
+    forecastHours: Math.round((annualCapacity * ratio) / 10) * 10,
+    capacityHours: annualCapacity,
+  }));
+
+  const eligibleEmployees = state.employees
+    .filter(employee => employee.type === 'internal' && (employee.specialClauseCards ?? 0) > 0)
+    .map(employee => ({
+      employee,
+      remainingCards: Math.min(5, employee.specialClauseCards ?? 0),
+    }));
+
+  const allocations: CardAllocation[] = [];
+  const cardCapacityHours = optimized ? 50 : 40;
+
+  demands
+    .filter(demand => demand.forecastHours > demand.capacityHours)
+    .sort((a, b) => (b.forecastHours - b.capacityHours) - (a.forecastHours - a.capacityHours))
+    .forEach(demand => {
+      let requiredCards = Math.ceil((demand.forecastHours - demand.capacityHours) / cardCapacityHours);
+
+      eligibleEmployees
+        .sort((a, b) => b.remainingCards - a.remainingCards)
+        .forEach(item => {
+          if (requiredCards <= 0 || item.remainingCards <= 0) return;
+
+          const cardsUsed = Math.min(item.remainingCards, optimized ? 1 : 2, requiredCards);
+          allocations.push({
+            employeeId: item.employee.id,
+            month: demand.month,
+            cardsUsed,
+          });
+          item.remainingCards -= cardsUsed;
+          requiredCards -= cardsUsed;
+        });
+    });
+
+  return {
+    demands: demands.sort((a, b) => a.month - b.month),
+    allocations: allocations.sort((a, b) => a.month - b.month || a.employeeId.localeCompare(b.employeeId)),
   };
 };
 
