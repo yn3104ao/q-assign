@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { AnnualRoadmap, AppState, Employee, Project } from '@/domain/types';
-import { generateAnnualRoadmap, generateMockData, generateOptimizedMockData } from './mockData';
+import { runOptimization } from '@/infrastructure/optimizationClient';
+import { generateAnnualRoadmap, generateMockData } from './mockData';
 
 interface StoreState {
   baselineData: AppState | null; // 確定前 (Scenario A)
@@ -78,7 +79,7 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
     });
   },
 
-  // 最適化の実行 (非同期シミュレーション、将来的に WebWorker/WASM 連携に移行)
+  // 最適化の実行 (WebWorker 経由でモック計算をメインスレッドから分離)
   solveOptimization: async () => {
     const { currentData } = get();
     if (!currentData) return;
@@ -94,10 +95,7 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
     });
 
     try {
-      // 3秒間のアニーリング計算をシミュレート
-      await new Promise((resolve) => setTimeout(resolve, 3000));
-
-      const optimized = generateOptimizedMockData(currentData);
+      const optimized = await runOptimization(currentData);
       set({
         currentData: optimized,
         isSolving: false,
