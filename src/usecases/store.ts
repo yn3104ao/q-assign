@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AppState, Employee } from '@/domain/types';
+import type { AppState, Employee, Project } from '@/domain/types';
 import { generateMockData, generateOptimizedMockData } from './mockData';
 
 interface StoreState {
@@ -140,6 +140,79 @@ export const selectTotalCost = (data: AppState | null): number => {
 const getCostPerHour = (employee: Employee): number => {
   const rate = employee.type === 'external' ? 1.5 : 1.0;
   return (employee.baseCost * rate) / 160;
+};
+
+
+export interface AssignmentDiffCell {
+  projectId: string;
+  baselineHours: number;
+  currentHours: number;
+  deltaHours: number;
+  deltaCost: number;
+}
+
+export interface AssignmentDiffRow {
+  employeeId: string;
+  name: string;
+  cells: AssignmentDiffCell[];
+  totalBaselineHours: number;
+  totalCurrentHours: number;
+  totalDeltaHours: number;
+  totalDeltaCost: number;
+}
+
+export interface AssignmentDiffProjectTotal {
+  projectId: string;
+  name: string;
+  baselineHours: number;
+  currentHours: number;
+  deltaHours: number;
+  deltaCost: number;
+}
+
+export interface AssignmentDiffMatrix {
+  employees: Employee[];
+  projects: Project[];
+  rows: AssignmentDiffRow[];
+  projectTotals: AssignmentDiffProjectTotal[];
+  grandTotalBaselineHours: number;
+  grandTotalCurrentHours: number;
+  grandTotalDeltaHours: number;
+  grandTotalDeltaCost: number;
+}
+
+export interface DiffSummary {
+  baselineTotalCost: number;
+  currentTotalCost: number;
+  deltaCost: number;
+}
+
+const emptyAssignmentDiffMatrix = (): AssignmentDiffMatrix => ({
+  employees: [],
+  projects: [],
+  rows: [],
+  projectTotals: [],
+  grandTotalBaselineHours: 0,
+  grandTotalCurrentHours: 0,
+  grandTotalDeltaHours: 0,
+  grandTotalDeltaCost: 0,
+});
+
+const getAssignmentHours = (data: AppState, employeeId: string, projectId: string) => {
+  const assignment = data.assignments.find(a => a.employeeId === employeeId && a.projectId === projectId);
+  return assignment ? assignment.hours : 0;
+};
+
+const mergeById = <T extends { id: string }>(primary: T[], secondary: T[]) => {
+  const merged = [...primary];
+  const knownIds = new Set(primary.map(item => item.id));
+  secondary.forEach(item => {
+    if (!knownIds.has(item.id)) {
+      merged.push(item);
+      knownIds.add(item.id);
+    }
+  });
+  return merged;
 };
 
 export interface ResourceRatioItem {
@@ -361,4 +434,93 @@ export const selectAIConfidenceScore = (data: AppState | null): number => {
   // 加重平均
   const totalScore = (complianceScore * 0.6) + (costScore * 0.4);
   return Math.round(totalScore);
+};
+
+
+/**
+ * Scenario A/B のアサイン時間差分をメンバー×案件のマトリックスに整形する。
+ */
+export const selectAssignmentDiffMatrix = (baseline: AppState | null, current: AppState | null): AssignmentDiffMatrix => {
+  if (!baseline || !current) return emptyAssignmentDiffMatrix();
+
+  const employees = mergeById(current.employees, baseline.employees);
+  const projects = mergeById(current.projects, baseline.projects);
+  const projectTotalsById = new Map<string, AssignmentDiffProjectTotal>();
+
+  projects.forEach(project => {
+    projectTotalsById.set(project.id, {
+      projectId: project.id,
+      name: project.name,
+      baselineHours: 0,
+      currentHours: 0,
+      deltaHours: 0,
+      deltaCost: 0,
+    });
+  });
+
+  const rows = employees.map(employee => {
+    const cells = projects.map(project => {
+      const baselineHours = getAssignmentHours(baseline, employee.id, project.id);
+      const currentHours = getAssignmentHours(current, employee.id, project.id);
+      const deltaHours = currentHours - baselineHours;
+      const deltaCost = deltaHours * getCostPerHour(employee);
+      const projectTotal = projectTotalsById.get(project.id);
+
+      if (projectTotal) {
+        projectTotal.baselineHours += baselineHours;
+        projectTotal.currentHours += currentHours;
+        projectTotal.deltaHours += deltaHours;
+        projectTotal.deltaCost += deltaCost;
+      }
+
+      return {
+        projectId: project.id,
+        baselineHours,
+        currentHours,
+        deltaHours,
+        deltaCost,
+      };
+    });
+
+    return {
+      employeeId: employee.id,
+      name: employee.name,
+      cells,
+      totalBaselineHours: cells.reduce((sum, cell) => sum + cell.baselineHours, 0),
+      totalCurrentHours: cells.reduce((sum, cell) => sum + cell.currentHours, 0),
+      totalDeltaHours: cells.reduce((sum, cell) => sum + cell.deltaHours, 0),
+      totalDeltaCost: cells.reduce((sum, cell) => sum + cell.deltaCost, 0),
+    };
+  });
+
+  const projectTotals = projects.map(project => projectTotalsById.get(project.id)).filter((item): item is AssignmentDiffProjectTotal => !!item);
+  const grandTotalBaselineHours = projectTotals.reduce((sum, item) => sum + item.baselineHours, 0);
+  const grandTotalCurrentHours = projectTotals.reduce((sum, item) => sum + item.currentHours, 0);
+  const grandTotalDeltaHours = projectTotals.reduce((sum, item) => sum + item.deltaHours, 0);
+  const grandTotalDeltaCost = projectTotals.reduce((sum, item) => sum + item.deltaCost, 0);
+
+  return {
+    employees,
+    projects,
+    rows,
+    projectTotals,
+    grandTotalBaselineHours,
+    grandTotalCurrentHours,
+    grandTotalDeltaHours,
+    grandTotalDeltaCost,
+  };
+};
+
+/**
+ * Scenario A/B の総コスト差分を算出する。
+ */
+export const selectDiffSummary = (baseline: AppState | null, current: AppState | null): DiffSummary => {
+  const baselineTotalCost = selectTotalCost(baseline);
+  const currentTotalCost = selectTotalCost(current);
+
+  return {
+    baselineTotalCost,
+    currentTotalCost,
+    deltaCost: currentTotalCost - baselineTotalCost,
+  };
 };

@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { KpiDashboard } from '@/presentation/KpiDashboard'
 import { MatrixGrid } from '@/presentation/MatrixGrid'
+import { DiffGrid } from '@/presentation/DiffGrid'
 import {
   useAssignmentStore,
   selectTotalCost,
@@ -323,21 +324,9 @@ function App() {
                 </div>
               )}
 
-              {/* シナリオ比較プレースホルダー */}
+              {/* シナリオ比較 */}
               {activeTab === 'diff' && (
-                <div className="h-full flex flex-col gap-4">
-                  <div className="p-6 bg-card rounded-lg border border-border shadow-sm flex flex-col items-center justify-center text-center h-full min-h-[400px]">
-                    <FileDiff className="h-12 w-12 text-muted-foreground/60 mb-4" />
-                    <h3 className="text-lg font-medium mb-1">シナリオ比較 (Diff Viewer)</h3>
-                    <p className="text-sm text-muted-foreground max-w-md mb-4">
-                      最適化実行前の Baseline (Scenario A: コスト {baselineData ? formatCurrency(selectTotalCost(baselineData)) : '¥--'}) と、
-                      最適化後 (Scenario B: コスト {currentData ? formatCurrency(selectTotalCost(currentData)) : '¥--'}) のアサイン時間やコストの変動差分をハイライト表示する画面です。
-                    </p>
-                    <Button variant="outline" onClick={() => setCurrentScenario(currentScenario === 'A' ? 'B' : 'A')}>
-                      シナリオ表示の切り替え (現在: Scenario {currentScenario})
-                    </Button>
-                  </div>
-                </div>
+                <DiffGrid baseline={baselineData} current={currentData} />
               )}
             </>
           )}
