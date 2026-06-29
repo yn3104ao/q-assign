@@ -15,6 +15,7 @@ import {
   RefreshCw
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { KpiDashboard } from '@/presentation/KpiDashboard'
 import { MatrixGrid } from '@/presentation/MatrixGrid'
 import {
   useAssignmentStore,
@@ -303,20 +304,9 @@ function App() {
                 </div>
               )}
 
-              {/* ダッシュボードプレースホルダー */}
+              {/* KPIダッシュボード */}
               {activeTab === 'dashboard' && (
-                <div className="h-full flex flex-col gap-4">
-                  <div className="p-6 bg-card rounded-lg border border-border shadow-sm flex flex-col items-center justify-center text-center h-full min-h-[400px]">
-                    <LayoutDashboard className="h-12 w-12 text-muted-foreground/60 mb-4" />
-                    <h3 className="text-lg font-medium mb-1">KPIダッシュボード</h3>
-                    <p className="text-sm text-muted-foreground max-w-md mb-4">
-                      現在の総コスト: <strong className="text-primary">{formatCurrency(totalCost)}</strong>、
-                      AI自信度: <strong>{confidenceScore}%</strong>。<br />
-                      Rechartsを統合して、総コストやリソース比率（自社 vs 外注）をグラフィカルに可視化します。
-                    </p>
-                    <Button variant="outline">詳細を確認</Button>
-                  </div>
-                </div>
+                <KpiDashboard data={activeData} />
               )}
 
               {/* 年間ロードマッププレースホルダー */}
@@ -358,4 +348,3 @@ function App() {
 }
 
 export default App
-

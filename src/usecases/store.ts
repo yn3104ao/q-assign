@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AppState } from '@/domain/types';
+import type { AppState, Employee } from '@/domain/types';
 import { generateMockData, generateOptimizedMockData } from './mockData';
 
 interface StoreState {
@@ -132,10 +132,114 @@ export const selectTotalCost = (data: AppState | null): number => {
     const emp = data.employees.find(e => e.id === a.employeeId);
     if (!emp) return sum;
     
-    const rate = emp.type === 'external' ? 1.5 : 1.0;
-    const costPerHour = (emp.baseCost * rate) / 160;
+    const costPerHour = getCostPerHour(emp);
     return sum + (a.hours * costPerHour);
   }, 0);
+};
+
+const getCostPerHour = (employee: Employee): number => {
+  const rate = employee.type === 'external' ? 1.5 : 1.0;
+  return (employee.baseCost * rate) / 160;
+};
+
+export interface ResourceRatioItem {
+  name: '自社' | '外注';
+  type: 'internal' | 'external';
+  hours: number;
+}
+
+export interface ProjectCostItem {
+  projectId: string;
+  name: string;
+  cost: number;
+  assignedHours: number;
+  isBuffer: boolean;
+}
+
+export interface MemberUtilizationItem {
+  employeeId: string;
+  name: string;
+  assignedHours: number;
+  maxHours: number;
+  overHours: number;
+  utilizationRate: number;
+}
+
+/**
+ * リソース種別ごとのアサイン工数を集計する。
+ */
+export const selectResourceRatio = (data: AppState | null): ResourceRatioItem[] => {
+  const initial: ResourceRatioItem[] = [
+    { name: '自社', type: 'internal', hours: 0 },
+    { name: '外注', type: 'external', hours: 0 },
+  ];
+  if (!data) return initial;
+
+  return data.assignments.reduce<ResourceRatioItem[]>((items, assignment) => {
+    const employee = data.employees.find(e => e.id === assignment.employeeId);
+    if (!employee) return items;
+
+    const target = items.find(item => item.type === employee.type);
+    if (target) target.hours += assignment.hours;
+    return items;
+  }, initial.map(item => ({ ...item })));
+};
+
+/**
+ * 全リソースの総アサイン工数を算出する。
+ */
+export const selectTotalAssignedHours = (data: AppState | null): number => {
+  if (!data) return 0;
+  return data.assignments.reduce((sum, assignment) => sum + assignment.hours, 0);
+};
+
+/**
+ * 案件別にコストとアサイン工数を集計する。
+ */
+export const selectProjectCosts = (data: AppState | null): ProjectCostItem[] => {
+  if (!data) return [];
+
+  return data.projects.map(project => {
+    const projectAssignments = data.assignments.filter(assignment => assignment.projectId === project.id);
+    const cost = projectAssignments.reduce((sum, assignment) => {
+      const employee = data.employees.find(e => e.id === assignment.employeeId);
+      if (!employee) return sum;
+      return sum + assignment.hours * getCostPerHour(employee);
+    }, 0);
+    const assignedHours = projectAssignments.reduce((sum, assignment) => sum + assignment.hours, 0);
+
+    return {
+      projectId: project.id,
+      name: project.totalRequiredHours === 0 ? `${project.name}（バッファ）` : project.name,
+      cost,
+      assignedHours,
+      isBuffer: project.totalRequiredHours === 0,
+    };
+  });
+};
+
+/**
+ * メンバー別に稼働上限と実アサイン工数を集計する。
+ */
+export const selectMemberUtilization = (data: AppState | null): MemberUtilizationItem[] => {
+  if (!data) return [];
+
+  return data.employees.map(employee => {
+    const assignedHours = data.assignments
+      .filter(assignment => assignment.employeeId === employee.id)
+      .reduce((sum, assignment) => sum + assignment.hours, 0);
+    const overHours = Math.max(0, assignedHours - employee.maxHours);
+    const utilizationRate = employee.maxHours > 0 ? Math.round((assignedHours / employee.maxHours) * 100) : 0;
+
+    return {
+      employeeId: employee.id,
+      name: employee.name,
+      assignedHours,
+      maxHours: employee.maxHours,
+      overHours,
+      utilizationRate,
+    };
+  });
 };
 
 /**
