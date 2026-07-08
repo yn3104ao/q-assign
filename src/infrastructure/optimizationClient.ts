@@ -1,32 +1,71 @@
 import type { AppState } from '@/domain/types';
-import type { SolverRequest, SolverResponse } from './solver.worker';
+import type { SolverRequest, SolverResponse, SolverScope } from './solver.worker';
+import {
+  deserializeOptimizationResult,
+  serializeSolverInput,
+  type OptimizationResult,
+  type SolverStage,
+} from './serializer';
 
-export const runOptimization = (input: AppState): Promise<AppState> => {
+let worker: Worker | null = null;
+let activeReject: ((reason?: unknown) => void) | null = null;
+
+export type { OptimizationResult, SolverStage } from './serializer';
+export type { SolverScope } from './solver.worker';
+
+const getWorker = () => {
+  if (!worker) {
+    worker = new Worker(new URL('./solver.worker.ts', import.meta.url), { type: 'module' });
+  }
+  return worker;
+};
+
+export const runOptimization = (
+  input: AppState,
+  onProgress?: (stage: SolverStage, message: string) => void,
+  scope: SolverScope = 'full',
+): Promise<OptimizationResult> => {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./solver.worker.ts', import.meta.url), { type: 'module' });
+    if (activeReject) {
+      reject(new Error('別の最適化ジョブが実行中です。'));
+      return;
+    }
 
-    const finish = () => {
-      worker.terminate();
+    const solverInput = serializeSolverInput(input);
+    const solverWorker = getWorker();
+    activeReject = reject;
+
+    const cleanup = () => {
+      solverWorker.removeEventListener('message', handleMessage);
+      solverWorker.removeEventListener('error', handleError);
+      activeReject = null;
     };
 
-    worker.addEventListener('message', (event: MessageEvent<SolverResponse>) => {
-      finish();
+    function handleMessage(event: MessageEvent<SolverResponse>) {
+      if (event.data.type === 'progress') {
+        onProgress?.(event.data.stage, event.data.message);
+        return;
+      }
+
+      cleanup();
 
       if (event.data.type === 'result') {
-        resolve(event.data.payload);
+        resolve(deserializeOptimizationResult(input, event.data.payload, scope));
         return;
       }
 
       reject(new Error(event.data.message));
-    });
+    }
 
-    worker.addEventListener('error', (event) => {
-      finish();
+    function handleError(event: ErrorEvent) {
+      cleanup();
       reject(new Error(event.message || '最適化ワーカーでエラーが発生しました。'));
-    });
+    }
 
-    // 将来の Pyodide / WASM ソルバーは、このクライアントと Worker の境界に差し込む。
-    const message: SolverRequest = { type: 'solve', payload: input };
-    worker.postMessage(message);
+    solverWorker.addEventListener('message', handleMessage);
+    solverWorker.addEventListener('error', handleError);
+
+    const message: SolverRequest = { type: 'solve', payload: solverInput, scope };
+    solverWorker.postMessage(message);
   });
 };
