@@ -38,6 +38,8 @@ function App() {
     currentData,
     annualRoadmap,
     isSolving,
+    solvingMessage,
+    error,
     loadMockData,
     solveOptimization,
     resetStore
@@ -60,9 +62,10 @@ function App() {
     loadMockData()
   }, [loadMockData])
 
-  // 最適化実行シミュレーションのハンドラ
+  // 最適化実行のハンドラ (成功時のみ最適解シナリオと差分画面へ遷移する)
   const handleSolve = async () => {
     await solveOptimization()
+    if (useAssignmentStore.getState().error) return // 失敗時は画面遷移しない
     setCurrentScenario('B') // 最適化実行後は自動でScenario B (最適解) へ
     setActiveTab('diff')    // 自動で差分比較画面へ切り替え
   }
@@ -176,6 +179,24 @@ function App() {
                 </>
               )}
             </Button>
+
+            {/* ソルバー進捗フェーズの表示 */}
+            {isSolving && solvingMessage && (
+              <p className="text-[11px] text-muted-foreground leading-snug">
+                {solvingMessage}
+              </p>
+            )}
+
+            {/* 最適化失敗時の明示エラー表示 (フォールバックなし) */}
+            {error && (
+              <div className="bg-red-500/10 border border-red-500/30 text-red-500 text-[11px] p-2 rounded-md leading-snug">
+                <div className="font-bold flex items-center gap-1">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>最適化に失敗しました</span>
+                </div>
+                <p className="mt-1 break-all">{error}</p>
+              </div>
+            )}
           </div>
 
           {/* 各種ユーティリティ */}

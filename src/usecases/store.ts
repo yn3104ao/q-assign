@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { AnnualRoadmap, AppState, Employee, Project } from '@/domain/types';
-import { runOptimization } from '@/infrastructure/optimizationClient';
+import { runOptimization, type SolverStage } from '@/infrastructure/optimizationClient';
 import { generateAnnualRoadmap, generateMockData } from './mockData';
 
 interface StoreState {
@@ -8,6 +8,8 @@ interface StoreState {
   currentData: AppState | null;  // 現在 / 最適化後 (Scenario B)
   annualRoadmap: AnnualRoadmap | null; // 年間ロードマップ (超大域)
   isSolving: boolean;             // 最適化実行中フラグ
+  solvingStage: SolverStage | null;   // 最適化の進行フェーズ
+  solvingMessage: string | null;      // 進行フェーズの説明文
   error: string | null;
 
   // アクション
@@ -16,7 +18,7 @@ interface StoreState {
   commitToBaseline: () => void;
   restoreFromBaseline: () => void;
   solveOptimization: () => Promise<void>;
-  runAnnualOptimization: () => void;
+  runAnnualOptimization: () => Promise<void>;
   resetStore: () => void;
 }
 
@@ -25,6 +27,8 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
   currentData: null,
   annualRoadmap: null,
   isSolving: false,
+  solvingStage: null,
+  solvingMessage: null,
   error: null,
 
   // 初期モックデータの読み込み
@@ -79,12 +83,12 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
     });
   },
 
-  // 最適化の実行 (WebWorker 経由でモック計算をメインスレッドから分離)
+  // 最適化の実行 (WebWorker + Pyodide による QUBO アニーリング)
   solveOptimization: async () => {
     const { currentData } = get();
     if (!currentData) return;
 
-    set({ isSolving: true, error: null });
+    set({ isSolving: true, solvingStage: 'initializing', solvingMessage: '最適化ジョブを開始しています。', error: null });
 
     // 確定前(Baseline)が未設定なら、実行時点の現在データで上書き保存しておく
     set((state) => {
@@ -95,28 +99,57 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
     });
 
     try {
-      const optimized = await runOptimization(currentData);
+      const optimized = await runOptimization(currentData, (stage, message) => {
+        set({ solvingStage: stage, solvingMessage: message });
+      });
       set({
-        currentData: optimized,
+        currentData: optimized.appState,
+        annualRoadmap: optimized.annualRoadmap,
         isSolving: false,
+        solvingStage: null,
+        solvingMessage: null,
       });
     } catch (e) {
+      // フォールバックせず、失敗を明示して停止する
       set({
         isSolving: false,
+        solvingStage: null,
+        solvingMessage: null,
         error: e instanceof Error ? e.message : '最適化の実行中にエラーが発生しました。',
       });
     }
   },
 
-  // 超大域最適化の実行モック。現時点では年間需要とカード配分を再生成する。
-  runAnnualOptimization: () => {
+  // 超大域（年間カード）最適化のみを WebWorker + Pyodide で実行する
+  runAnnualOptimization: async () => {
     const { currentData } = get();
     if (!currentData) return;
 
-    set({
-      annualRoadmap: generateAnnualRoadmap(currentData, true),
-      error: null,
-    });
+    set({ isSolving: true, solvingStage: 'initializing', solvingMessage: '年間最適化ジョブを開始しています。', error: null });
+
+    try {
+      const optimized = await runOptimization(
+        currentData,
+        (stage, message) => {
+          set({ solvingStage: stage, solvingMessage: message });
+        },
+        'annual',
+      );
+      set({
+        annualRoadmap: optimized.annualRoadmap,
+        isSolving: false,
+        solvingStage: null,
+        solvingMessage: null,
+      });
+    } catch (e) {
+      // フォールバックせず、失敗を明示して停止する
+      set({
+        isSolving: false,
+        solvingStage: null,
+        solvingMessage: null,
+        error: e instanceof Error ? e.message : '年間最適化の実行中にエラーが発生しました。',
+      });
+    }
   },
 
   // ストアのリセット
@@ -126,6 +159,8 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
       currentData: null,
       annualRoadmap: null,
       isSolving: false,
+      solvingStage: null,
+      solvingMessage: null,
       error: null,
     });
   },
@@ -612,3 +647,4 @@ export const selectDiffSummary = (baseline: AppState | null, current: AppState |
     deltaCost: currentTotalCost - baselineTotalCost,
   };
 };
+

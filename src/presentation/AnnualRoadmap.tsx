@@ -8,7 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { CalendarRange, Play } from 'lucide-react'
+import { CalendarRange, Loader2, Play } from 'lucide-react'
 import type { Formatter, NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent'
 import type { AnnualRoadmap as AnnualRoadmapData, Employee } from '@/domain/types'
 import { Button } from '@/components/ui/button'
@@ -49,6 +49,7 @@ export function AnnualRoadmap({
   employees: Employee[]
 }) {
   const runAnnualOptimization = useAssignmentStore(state => state.runAnnualOptimization)
+  const isSolving = useAssignmentStore(state => state.isSolving)
   const demandSeries = selectAnnualDemandSeries(roadmap)
   const cardUsageRows = selectCardUsageByMember(roadmap, employees)
   const overCapacityMonths = demandSeries.filter(item => item.shortageHours > 0).length
@@ -79,12 +80,20 @@ export function AnnualRoadmap({
             </p>
           </div>
           <div className="flex flex-col gap-2 md:items-end">
-            <Button className="gap-2" onClick={runAnnualOptimization}>
-              <Play className="h-4 w-4 fill-current" />
+            <Button
+              className="gap-2"
+              disabled={isSolving}
+              onClick={() => { void runAnnualOptimization() }}
+            >
+              {isSolving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Play className="h-4 w-4 fill-current" />
+              )}
               超大域最適化を実行
             </Button>
             <p className="text-xs text-muted-foreground">
-              現段階はモック実行です。将来 WebWorker/WASM の年間ソルバーへ接続します。
+              WebWorker 上の Pyodide (WASM) で年間カード配分の QUBO を解きます。
             </p>
           </div>
         </div>
