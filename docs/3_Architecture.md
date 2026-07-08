@@ -56,6 +56,8 @@ QUBO行列の生成およびアニーリング処理は、メインスレッド�
 UI層がUsecases層の `solve()` を呼び出すと、Infrastructure層がWebWorkerへ `postMessage` でプレーンなデータを送信する。
 * **状態の分離**:
 計算中の「Loading」状態や、計算の「進捗（Progress）」はZustandで管理し、ユーザーにフィードバックを返すこと。
+* **フォールバック境界**:
+WASM (Pyodide) ソルバーの失敗時にサイレントフォールバックしてはならない。失敗は明示エラーとしてUIに表示し、ユーザーが明示的に選択した場合のみ、同一Worker内の TypeScript 製簡易ヒューリスティックソルバー（貪欲法+局所探索）で続行する。簡易ソルバーの解は `engine: 'heuristic'` として区別し、UIにバッジで明示すること。
 
 ## 5. 状態管理戦略 (Zustand)
 
