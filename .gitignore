@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python cache (solver.py のローカル検証時に生成される)
+__pycache__/

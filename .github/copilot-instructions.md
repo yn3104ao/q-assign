@@ -9,7 +9,7 @@ Q-Assign は約30人規模の組織向けの、人員アサインの **検知・
 
 ## アルゴリズム/計算アーキテクチャ
 - 中心は制約チェック。`selectAlerts`(稼働上限超過・必要工数未達・予算超過の検出)、`selectTotalCost`、`selectAIConfidenceScore` のように、Store のデータから制約違反とコストを評価するセレクタが本体機能。
-- 最適化(QUBO/アニーリング)による**オートアサイン**は残すが、ボタン(`solveOptimization()`)から明示起動するオプション機能。WASM(Pyodide + PyQUBO/D-Wave neal)実装は将来段階で `infrastructure` 層に載せる前提で、現状 `solveOptimization()` は3秒待って `mockData.ts` の結果を返すモック。数式の詳細は `docs/4_Algorithm.md` 参照(年間カード→月次の2層、スラック変数の対数エンコード、`SCALE=10000`)。
+- 最適化(QUBO/アニーリング)による**オートアサイン**は残すが、ボタン(`solveOptimization()`)から明示起動するオプション機能。`infrastructure` 層の WebWorker + Pyodide (WASM) で実装済みで、`solver.py` が QUBO を構築し dwave-neal（micropip 導入不可時は numpy 自前SA）でアニーリングする。Pyodide 本体は現状 CDN からロード（将来 Zip 配布時にオフライン同梱へ移行予定）。数式の詳細は `docs/4_Algorithm.md` 参照(年間カード→月次の2層、スラック変数の対数エンコード、`SCALE=10000`)。
 - 外注は基本単価1.5倍換算、案件は工数/予算上下限を持ち、`totalRequiredHours===0` の R&D バッファ枠は制約対象外で余剰の受け皿になる。手調整の影響は `baselineData` と `currentData` の差分で可視化する。
 
 ## 最初に読むファイル

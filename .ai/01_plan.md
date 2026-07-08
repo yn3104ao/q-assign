@@ -48,17 +48,17 @@
   - `baselineData` と `currentData` を比較し、手調整やオートアサインでアサイン時間・コストが変動したAG Gridのセルをハイライト（緑/赤）する。
 
 ## フェーズ 5: オートアサイン基盤 (オプション機能 / WebWorker)
-- [ ] **Step 9: WebWorker層のセットアップ (Infrastructure層)**
+- [x] **Step 9: WebWorker層のセットアップ (Infrastructure層)**
   - ボタン起動のオプション機能としてのオートアサインを WebWorker で非同期実行。
   - Storeのデータをプレーンな配列（SoA）にシリアライズしてWorkerへ送る通信フローを実装。
   - ※現段階ではWASMを動かさず、`setTimeout` を用いて数秒後にモックの最適解を返す処理で代用する。
 
 ## フェーズ 6: Pyodide (WASM) ソルバーの本格組み込み（最後）
-- [ ] **Step 10: Pyodide環境の初期化とパッケージロード**
+- [x] **Step 10: Pyodide環境の初期化とパッケージロード**
   - `pyodide` を導入し、Infrastructure層の WebWorker 内でWASM版Python環境を立ち上げる。
   - 起動時に `micropip` を用いて、`pyqubo`, `dwave-neal`, `numpy` 等の計算に必要なパッケージをロードする処理を実装。
-- [ ] **Step 11: Python最適化スクリプトの統合**
+- [x] **Step 11: Python最適化スクリプトの統合**
   - `docs/4_Algorithm.md` で定義されたアルゴリズム（Jupyterで検証済みのコード）を、Worker内で実行可能な形式（文字列または別ファイル）として組み込む。
-- [ ] **Step 12: JS - WASM間のデータブリッジ実装**
+- [x] **Step 12: JS - WASM間のデータブリッジ実装**
   - UI層（Store）から送られてきたプレーンな配列データ（SoA）を、Pythonの変数領域に安全に渡し、コンパイルとアニーリングを実行する。
   - アニーリングの実行結果（0と1の羅列）をデコードし、JavaScriptのオブジェクトとしてUI層へ返却する処理を完成させる。
