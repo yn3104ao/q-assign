@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import type { AnnualRoadmap, AppState, Employee, Project } from '@/domain/types';
-import { runOptimization, type SolverStage } from '@/infrastructure/optimizationClient';
+import {
+  runOptimization,
+  type SolverEngine,
+  type SolverScope,
+  type SolverStage,
+} from '@/infrastructure/optimizationClient';
 import { generateAnnualRoadmap, generateMockData } from './mockData';
 
 interface StoreState {
@@ -11,6 +16,10 @@ interface StoreState {
   solvingStage: SolverStage | null;   // 最適化の進行フェーズ
   solvingMessage: string | null;      // 進行フェーズの説明文
   error: string | null;
+  /** 直近の解を生成したエンジン。heuristic の場合はUIで簡易ソルバー解であることを明示する。 */
+  lastSolverEngine: SolverEngine | null;
+  /** WASM ソルバーが失敗したスコープ。フォールバック実行の対象を保持する。null なら失敗なし。 */
+  failedScope: SolverScope | null;
 
   // アクション
   loadMockData: () => void;
@@ -19,113 +28,34 @@ interface StoreState {
   restoreFromBaseline: () => void;
   solveOptimization: () => Promise<void>;
   runAnnualOptimization: () => Promise<void>;
+  /** WASM 失敗後にユーザーが明示的に選択したときだけ実行する簡易ソルバーフォールバック。 */
+  solveWithHeuristicFallback: () => Promise<void>;
   resetStore: () => void;
 }
 
-export const useAssignmentStore = create<StoreState>((set, get) => ({
-  baselineData: null,
-  currentData: null,
-  annualRoadmap: null,
-  isSolving: false,
-  solvingStage: null,
-  solvingMessage: null,
-  error: null,
-
-  // 初期モックデータの読み込み
-  loadMockData: () => {
-    const data = generateMockData();
-    set({
-      baselineData: JSON.parse(JSON.stringify(data)),
-      currentData: JSON.parse(JSON.stringify(data)),
-      annualRoadmap: generateAnnualRoadmap(data),
-      error: null
-    });
-  },
-
-  // アサイン時間の更新
-  updateAssignment: (employeeId: string, projectId: string, hours: number) => {
+export const useAssignmentStore = create<StoreState>((set, get) => {
+  // 最適化実行の共通フロー。scope と engine の組み合わせで WASM / 簡易ソルバーを切り替える。
+  const executeOptimization = async (scope: SolverScope, engine: SolverEngine) => {
     const { currentData } = get();
     if (!currentData) return;
 
-    // 10時間単位でスロット調整をするためのクランプ (0以上の10の倍数)
-    const clampedHours = Math.max(0, Math.round(hours / 10) * 10);
-
-    const updatedAssignments = currentData.assignments.map((assignment) => {
-      if (assignment.employeeId === employeeId && assignment.projectId === projectId) {
-        return { ...assignment, hours: clampedHours };
-      }
-      return assignment;
-    });
-
     set({
-      currentData: {
-        ...currentData,
-        assignments: updatedAssignments,
-      },
-    });
-  },
-
-  // 現在のデータを確定前として保存 (Scenario Aへ反映)
-  commitToBaseline: () => {
-    const { currentData } = get();
-    if (!currentData) return;
-    set({
-      baselineData: JSON.parse(JSON.stringify(currentData)),
-    });
-  },
-
-  // 確定前データから復元
-  restoreFromBaseline: () => {
-    const { baselineData } = get();
-    if (!baselineData) return;
-    set({
-      currentData: JSON.parse(JSON.stringify(baselineData)),
-    });
-  },
-
-  // 最適化の実行 (WebWorker + Pyodide による QUBO アニーリング)
-  solveOptimization: async () => {
-    const { currentData } = get();
-    if (!currentData) return;
-
-    set({ isSolving: true, solvingStage: 'initializing', solvingMessage: '最適化ジョブを開始しています。', error: null });
-
-    // 確定前(Baseline)が未設定なら、実行時点の現在データで上書き保存しておく
-    set((state) => {
-      if (!state.baselineData) {
-        return { baselineData: JSON.parse(JSON.stringify(state.currentData)) };
-      }
-      return {};
+      isSolving: true,
+      solvingStage: 'initializing',
+      solvingMessage: engine === 'heuristic' ? '簡易ソルバーで最適化を開始しています。' : '最適化ジョブを開始しています。',
+      error: null,
+      failedScope: null,
     });
 
-    try {
-      const optimized = await runOptimization(currentData, (stage, message) => {
-        set({ solvingStage: stage, solvingMessage: message });
-      });
-      set({
-        currentData: optimized.appState,
-        annualRoadmap: optimized.annualRoadmap,
-        isSolving: false,
-        solvingStage: null,
-        solvingMessage: null,
-      });
-    } catch (e) {
-      // フォールバックせず、失敗を明示して停止する
-      set({
-        isSolving: false,
-        solvingStage: null,
-        solvingMessage: null,
-        error: e instanceof Error ? e.message : '最適化の実行中にエラーが発生しました。',
+    // 月次アサインを更新するスコープでは、確定前(Baseline)が未設定なら現在データで保存しておく
+    if (scope === 'full') {
+      set((state) => {
+        if (!state.baselineData) {
+          return { baselineData: JSON.parse(JSON.stringify(state.currentData)) };
+        }
+        return {};
       });
     }
-  },
-
-  // 超大域（年間カード）最適化のみを WebWorker + Pyodide で実行する
-  runAnnualOptimization: async () => {
-    const { currentData } = get();
-    if (!currentData) return;
-
-    set({ isSolving: true, solvingStage: 'initializing', solvingMessage: '年間最適化ジョブを開始しています。', error: null });
 
     try {
       const optimized = await runOptimization(
@@ -133,38 +63,130 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
         (stage, message) => {
           set({ solvingStage: stage, solvingMessage: message });
         },
-        'annual',
+        scope,
+        engine,
       );
       set({
+        ...(scope === 'full' ? { currentData: optimized.appState } : {}),
         annualRoadmap: optimized.annualRoadmap,
         isSolving: false,
         solvingStage: null,
         solvingMessage: null,
+        lastSolverEngine: optimized.engine,
+        failedScope: null,
       });
     } catch (e) {
-      // フォールバックせず、失敗を明示して停止する
+      // サイレントフォールバックはせず、失敗を明示して停止する。
+      // ユーザーが明示的に選択した場合のみ solveWithHeuristicFallback() で簡易ソルバーを実行できる。
       set({
         isSolving: false,
         solvingStage: null,
         solvingMessage: null,
-        error: e instanceof Error ? e.message : '年間最適化の実行中にエラーが発生しました。',
+        error: e instanceof Error ? e.message : '最適化の実行中にエラーが発生しました。',
+        // 簡易ソルバー自体の失敗時は再フォールバック先がないため failedScope を残さない
+        failedScope: engine === 'wasm' ? scope : null,
       });
     }
-  },
+  };
 
-  // ストアのリセット
-  resetStore: () => {
-    set({
-      baselineData: null,
-      currentData: null,
-      annualRoadmap: null,
-      isSolving: false,
-      solvingStage: null,
-      solvingMessage: null,
-      error: null,
-    });
-  },
-}));
+  return {
+    baselineData: null,
+    currentData: null,
+    annualRoadmap: null,
+    isSolving: false,
+    solvingStage: null,
+    solvingMessage: null,
+    error: null,
+    lastSolverEngine: null,
+    failedScope: null,
+
+    // 初期モックデータの読み込み
+    loadMockData: () => {
+      const data = generateMockData();
+      set({
+        baselineData: JSON.parse(JSON.stringify(data)),
+        currentData: JSON.parse(JSON.stringify(data)),
+        annualRoadmap: generateAnnualRoadmap(data),
+        error: null,
+        lastSolverEngine: null,
+        failedScope: null,
+      });
+    },
+
+    // アサイン時間の更新
+    updateAssignment: (employeeId: string, projectId: string, hours: number) => {
+      const { currentData } = get();
+      if (!currentData) return;
+
+      // 10時間単位でスロット調整をするためのクランプ (0以上の10の倍数)
+      const clampedHours = Math.max(0, Math.round(hours / 10) * 10);
+
+      const updatedAssignments = currentData.assignments.map((assignment) => {
+        if (assignment.employeeId === employeeId && assignment.projectId === projectId) {
+          return { ...assignment, hours: clampedHours };
+        }
+        return assignment;
+      });
+
+      set({
+        currentData: {
+          ...currentData,
+          assignments: updatedAssignments,
+        },
+      });
+    },
+
+    // 現在のデータを確定前として保存 (Scenario Aへ反映)
+    commitToBaseline: () => {
+      const { currentData } = get();
+      if (!currentData) return;
+      set({
+        baselineData: JSON.parse(JSON.stringify(currentData)),
+      });
+    },
+
+    // 確定前データから復元
+    restoreFromBaseline: () => {
+      const { baselineData } = get();
+      if (!baselineData) return;
+      set({
+        currentData: JSON.parse(JSON.stringify(baselineData)),
+      });
+    },
+
+    // 最適化の実行 (WebWorker + Pyodide による QUBO アニーリング)
+    solveOptimization: async () => {
+      await executeOptimization('full', 'wasm');
+    },
+
+    // 超大域（年間カード）最適化のみを WebWorker + Pyodide で実行する
+    runAnnualOptimization: async () => {
+      await executeOptimization('annual', 'wasm');
+    },
+
+    // WASM 失敗後にユーザーが明示的に選択したときだけ、TS 簡易ソルバーで同じスコープを再実行する
+    solveWithHeuristicFallback: async () => {
+      const { failedScope } = get();
+      if (!failedScope) return;
+      await executeOptimization(failedScope, 'heuristic');
+    },
+
+    // ストアのリセット
+    resetStore: () => {
+      set({
+        baselineData: null,
+        currentData: null,
+        annualRoadmap: null,
+        isSolving: false,
+        solvingStage: null,
+        solvingMessage: null,
+        error: null,
+        lastSolverEngine: null,
+        failedScope: null,
+      });
+    },
+  };
+});
 
 // ==========================================
 // ビジネスロジック・セレクタ (Zustand Selector)
@@ -176,11 +198,11 @@ export const useAssignmentStore = create<StoreState>((set, get) => ({
  */
 export const selectTotalCost = (data: AppState | null): number => {
   if (!data) return 0;
-  
+
   return data.assignments.reduce((sum, a) => {
     const emp = data.employees.find(e => e.id === a.employeeId);
     if (!emp) return sum;
-    
+
     const costPerHour = getCostPerHour(emp);
     return sum + (a.hours * costPerHour);
   }, 0);
@@ -455,7 +477,7 @@ export const selectAlerts = (data: AppState | null): string[] => {
     const totalHours = data.assignments
       .filter(a => a.employeeId === emp.id)
       .reduce((sum, a) => sum + a.hours, 0);
-    
+
     if (totalHours > emp.maxHours) {
       const availableCards = emp.specialClauseCards ?? 0;
       if (availableCards <= 0) {
@@ -469,11 +491,11 @@ export const selectAlerts = (data: AppState | null): string[] => {
   // 2. 案件工数未達のチェック
   data.projects.forEach(prj => {
     if (prj.totalRequiredHours === 0) return; // バッファ調整枠は除外
-    
+
     const totalHours = data.assignments
       .filter(a => a.projectId === prj.id)
       .reduce((sum, a) => sum + a.hours, 0);
-    
+
     if (totalHours < prj.totalRequiredHours) {
       alerts.push(`${prj.name} の必要工数(${prj.totalRequiredHours}h)が未達です: 現在 ${totalHours}h`);
     }
@@ -544,10 +566,10 @@ export const selectAIConfidenceScore = (data: AppState | null): number => {
   // B. コスト最適化スコア (最悪コスト = 全員Sランク単価120万でのアサイン に対する削減率)
   const actualCost = selectTotalCost(data);
   const totalHours = data.assignments.reduce((sum, a) => sum + a.hours, 0);
-  
+
   // Sランク単価の時間単価: 1200000 / 160 = 7500円/h
   const worstCost = totalHours * (1200000 / 160);
-  
+
   let costScore = 100;
   if (worstCost > 0) {
     // 削減割合をスコア化 (削減するほど高得点、0%〜100%)

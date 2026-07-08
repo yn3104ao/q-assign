@@ -40,8 +40,11 @@ function App() {
     isSolving,
     solvingMessage,
     error,
+    lastSolverEngine,
+    failedScope,
     loadMockData,
     solveOptimization,
+    solveWithHeuristicFallback,
     resetStore
   } = useAssignmentStore()
 
@@ -68,6 +71,17 @@ function App() {
     if (useAssignmentStore.getState().error) return // 失敗時は画面遷移しない
     setCurrentScenario('B') // 最適化実行後は自動でScenario B (最適解) へ
     setActiveTab('diff')    // 自動で差分比較画面へ切り替え
+  }
+
+  // WASM 失敗後、ユーザーが明示的に押したときだけ簡易ソルバーで続行する
+  const handleHeuristicFallback = async () => {
+    const scope = useAssignmentStore.getState().failedScope
+    await solveWithHeuristicFallback()
+    if (useAssignmentStore.getState().error) return
+    if (scope === 'full') {
+      setCurrentScenario('B')
+      setActiveTab('diff')
+    }
   }
 
   // 表示対象のデータ選択 (Scenario A = baselineData, Scenario B = currentData)
@@ -187,14 +201,36 @@ function App() {
               </p>
             )}
 
-            {/* 最適化失敗時の明示エラー表示 (フォールバックなし) */}
+            {/* 最適化失敗時の明示エラー表示 (自動フォールバックはしない) */}
             {error && (
-              <div className="bg-red-500/10 border border-red-500/30 text-red-500 text-[11px] p-2 rounded-md leading-snug">
+              <div className="bg-red-500/10 border border-red-500/30 text-red-500 text-[11px] p-2 rounded-md leading-snug space-y-2">
                 <div className="font-bold flex items-center gap-1">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   <span>最適化に失敗しました</span>
                 </div>
-                <p className="mt-1 break-all">{error}</p>
+                <p className="break-all">{error}</p>
+                {/* ユーザーが明示的に選択したときだけ TS 簡易ソルバーで続行できる */}
+                {failedScope && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full h-7 text-[11px] border-red-500/40 text-red-500 hover:bg-red-500/10"
+                    disabled={isSolving}
+                    onClick={() => { void handleHeuristicFallback() }}
+                  >
+                    簡易ソルバーで続行 (WASM不使用)
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {/* フォールバック解であることの明示バッジ */}
+            {!isSolving && !error && lastSolverEngine === 'heuristic' && (
+              <div className="bg-amber-500/10 border border-amber-500/30 text-amber-500 text-[11px] p-2 rounded-md leading-snug">
+                <span className="font-bold">簡易ソルバー解</span>
+                <span className="block mt-0.5">
+                  現在の最適解は WASM を使わない簡易ヒューリスティックの結果です。
+                </span>
               </div>
             )}
           </div>
