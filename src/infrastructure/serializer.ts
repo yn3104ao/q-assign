@@ -44,6 +44,8 @@ export interface SolverOutput {
 export interface OptimizationResult {
   appState: AppState;
   annualRoadmap: AnnualRoadmap;
+  /** 解を生成したエンジン。heuristic は簡易ソルバー (フォールバック) 解であることを示す。 */
+  engine: 'wasm' | 'heuristic';
 }
 
 const monthlyShape = [0.92, 0.96, 1.08, 1.12, 1.02, 1.18, 1.24, 1.16, 1.3, 1.22, 1.1, 1.04];
@@ -73,6 +75,7 @@ export const deserializeOptimizationResult = (
   state: AppState,
   output: SolverOutput,
   scope: 'full' | 'annual' = 'full',
+  engine: 'wasm' | 'heuristic' = 'wasm',
 ): OptimizationResult => {
   const assignmentsByKey: Record<string, number> = {};
   output.assignments.forEach((assignment) => {
@@ -107,5 +110,6 @@ export const deserializeOptimizationResult = (
       demands: output.annualDemands.map((demand) => ({ ...demand })),
       allocations: output.cardAllocations.map((allocation) => ({ ...allocation })),
     },
+    engine,
   };
 };

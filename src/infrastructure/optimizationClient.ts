@@ -1,5 +1,5 @@
 import type { AppState } from '@/domain/types';
-import type { SolverRequest, SolverResponse, SolverScope } from './solver.worker';
+import type { SolverEngine, SolverRequest, SolverResponse, SolverScope } from './solver.worker';
 import {
   deserializeOptimizationResult,
   serializeSolverInput,
@@ -11,7 +11,7 @@ let worker: Worker | null = null;
 let activeReject: ((reason?: unknown) => void) | null = null;
 
 export type { OptimizationResult, SolverStage } from './serializer';
-export type { SolverScope } from './solver.worker';
+export type { SolverEngine, SolverScope } from './solver.worker';
 
 const getWorker = () => {
   if (!worker) {
@@ -24,6 +24,7 @@ export const runOptimization = (
   input: AppState,
   onProgress?: (stage: SolverStage, message: string) => void,
   scope: SolverScope = 'full',
+  engine: SolverEngine = 'wasm',
 ): Promise<OptimizationResult> => {
   return new Promise((resolve, reject) => {
     if (activeReject) {
@@ -50,7 +51,7 @@ export const runOptimization = (
       cleanup();
 
       if (event.data.type === 'result') {
-        resolve(deserializeOptimizationResult(input, event.data.payload, scope));
+        resolve(deserializeOptimizationResult(input, event.data.payload, scope, engine));
         return;
       }
 
@@ -65,7 +66,7 @@ export const runOptimization = (
     solverWorker.addEventListener('message', handleMessage);
     solverWorker.addEventListener('error', handleError);
 
-    const message: SolverRequest = { type: 'solve', payload: solverInput, scope };
+    const message: SolverRequest = { type: 'solve', payload: solverInput, scope, engine };
     solverWorker.postMessage(message);
   });
 };

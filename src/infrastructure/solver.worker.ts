@@ -1,13 +1,18 @@
 import { loadPyodide, type PyodideInterface } from 'pyodide';
 import solverScript from './solver.py?raw';
+import { solveHeuristic } from './heuristicSolver';
 import type { SolverInput, SolverOutput, SolverStage } from './serializer';
 
 export type SolverScope = 'full' | 'annual';
+
+/** 最適化エンジン種別。heuristic は WASM 失敗時にユーザーが明示選択した場合のみ使用する。 */
+export type SolverEngine = 'wasm' | 'heuristic';
 
 export type SolverRequest = {
   type: 'solve';
   payload: SolverInput;
   scope: SolverScope;
+  engine: SolverEngine;
 };
 
 export type SolverResponse =
@@ -120,6 +125,16 @@ self.addEventListener('message', async (event: MessageEvent<SolverRequest>) => {
   }
 
   try {
+    // 簡易ソルバー (TS ヒューリスティック): Pyodide を使わず Worker 内で直接解く
+    if (event.data.engine === 'heuristic') {
+      postProgress('annual_solving', '簡易ソルバーで年間カード割当を計算しています。');
+      const payload = solveHeuristic(event.data.payload, event.data.scope);
+      postProgress('decoding', 'ソルバー結果をアプリケーション用データへ復元しています。');
+      const response: SolverResponse = { type: 'result', payload };
+      self.postMessage(response);
+      return;
+    }
+
     postProgress('initializing', 'Pyodide ランタイムを初期化しています。');
     const pyodide = await getPyodide();
 
